@@ -1,0 +1,23 @@
+[project]
+name = "mcp-agent-tools"
+version = "0.1.0"
+description = "Event Dispatch Console, an MCP tool calling demonstration"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "httpx[socks]>=0.28,<1",
+    "jsonschema>=4,<5",
+    "mcp>=1.20,<2",
+    "python-dotenv>=1,<2",
+    "sqlglot>=27,<31",
+    "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "pytest-asyncio>=1,<2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]

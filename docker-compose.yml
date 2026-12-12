@@ -1,0 +1,16 @@
+services:
+  dispatch:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:8502:8501"
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
