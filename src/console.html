@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event Dispatch Console</title>
+<style>
+:root {color-scheme:dark; --panel:#142027; --line:#344950; --accent:#8be5cc; --muted:#b9ccc9}
+* {box-sizing:border-box} body {background:#0a151a;color:#f1f8f6;font:16px system-ui;margin:0}
+main {max-width:1130px;margin:0 auto;padding:40px 22px} h1 {font-size:clamp(2rem,5vw,3.5rem);margin:0} h2 {font-size:1.15rem;margin-top:0}
+p {color:var(--muted)} .grid {display:grid;grid-template-columns: 1.55fr 1fr;gap:18px}
+section,aside {background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin:12px 0}
+button,select,textarea {font:inherit;border-radius:8px;border:1px solid var(--line);padding:10px}
+textarea {width:100%;min-height:105px;background:#0d181d;margin:12px 0} select {max-width:100%;background:#0d181d}
+button {cursor:pointer;background:#19312f;color:var(--accent);margin:4px 4px 4px 0}
+button.primary {background:var(--accent);color:#10221e;font-weight:700}
+button:disabled {opacity:.55;cursor:wait} details {border-top:1px solid var(--line);padding:10px 0} summary {cursor:pointer;color:var(--accent)}
+pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;line-height:1.4} #answer {line-height:1.55;color:#f1f8f6}
+@media(max-width:740px){.grid {display:block}}
+</style>
+<main>
+<h1>Event Dispatch Console</h1>
+<p>Check rental inventory, current weather, and insurance through MCP over stdio.</p>
+<div class="grid"><div>
+<section>
+<h2>Operator request</h2>
+<label for="mode">Execution mode</label>
+<select id="mode">
+<option value="fixture">Offline demo · fixed model and weather fixture</option>
+<option value="live">Sample workflow · fixed model and live weather</option>
+<option value="openai">OpenAI · custom prompt and live weather</option>
+</select>
+<textarea id="prompt" aria-label="Operator request"></textarea>
+<button type="button" id="sample">Use sample prompt</button>
+<button type="button" class="primary" id="run">Run workflow</button>
+<p id="answer" role="status">Results will appear here.</p>
+</section>
+<section><h2>Tool call timeline</h2><div id="timeline"></div></section>
+</div><div>
+<aside><h2>Discovered MCP tools</h2><div id="tools" aria-live="polite">Connecting…</div></aside>
+<aside><h2>Security test workbench</h2>
+<button type="button" id="sql">Reject stacked SQL</button><button type="button" id="math">Reject a math function call</button>
+<pre id="security" aria-live="polite"></pre></aside>
+</div></div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+let sample = "";
+async function api(path, data) {
+  const response = await fetch(path, data === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)
+  });
+  if (!response.ok) throw new Error("The server could not process that request.");
+  return response.json();
+}
+function addDetail(container, label, data) {
+  const entry = document.createElement("details");
+  const summary = document.createElement("summary");
+  const pre = document.createElement("pre");
+  summary.textContent = label;
+  pre.textContent = JSON.stringify(data, null, 2);
+  entry.append(summary, pre);
+  container.append(entry);
+  return entry;
+}
+api("/api/tools").then(data => {
+  byId("tools").textContent = data.error || "";
+  sample = data.sample || "";
+  byId("prompt").value = sample;
+  for (const item of data.tools || []) addDetail(byId("tools"), item.function.name, item.function);
+}).catch(error => byId("tools").textContent = error.message);
+byId("sample").onclick = () => byId("prompt").value = sample;
+byId("run").onclick = async () => {
+  byId("run").disabled = true;
+  byId("answer").textContent = "Running workflow…";
+  byId("timeline").replaceChildren();
+  try {
+    const response = await fetch("/api/stream", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({prompt: byId("prompt").value, mode: byId("mode").value})
+    });
+    if (!response.ok || !response.body) throw new Error("The request could not start.");
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "";
+    let complete = false;
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      pending += value;
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line) continue;
+        const event = JSON.parse(line);
+        const item = event.data;
+        if (event.event === "tool") {
+          addDetail(byId("timeline"), "Turn " + item.turn + " · " + item.tool + " · " + item.latency_ms + " ms", item);
+        } else if (event.event === "complete") {
+          byId("answer").textContent = item.answer || item.error;
+          complete = true;
+        }
+      }
+    }
+    if (!complete) throw new Error("The workflow stream ended early.");
+  } catch (error) { byId("answer").textContent = error.message; }
+  finally { byId("run").disabled = false; }
+};
+for (const kind of ["sql", "math"]) byId(kind).onclick = async () => {
+  byId(kind).disabled = true;
+  try { byId("security").textContent = JSON.stringify(await api("/api/check/" + kind, {}), null, 2); }
+  catch (error) { byId("security").textContent = error.message; }
+  finally { byId(kind).disabled = false; }
+};
+</script>
