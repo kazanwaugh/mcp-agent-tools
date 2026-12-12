@@ -1,0 +1,11 @@
+# Initial design excerpt. Review artifact, never imported by the application.
+def openai_tools(discovered):
+    return [{"type": "function", "name": tool.name,
+             "description": tool.description, "parameters": tool.inputSchema}
+            for tool in discovered]
+
+def observation(result):
+    return {"role": "tool", "content": result}
+
+async def next_action(model, messages, tools):
+    return await model(messages, tools)
